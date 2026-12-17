@@ -1,929 +1,295 @@
-class Page {
 
-  constructor(
-  { canvas, form, board, moveButtons, playersContainer, status, dice, 
-  diceButton, moveScoreContainer, moveScoreTitle, moveScore, options } = {}
-  ) {
-    this.canvas = canvas;
-    this.form = form;
-    this.board = board;
-    this.moveButtons = moveButtons;
-    this.playersContainer = playersContainer;
-    this.players = [];
-    this.playerScores = {};
-    this.status = status;
-    this.dice = dice;
-    this.diceButton = diceButton;
-    this.moveScoreContainer = moveScoreContainer;
-    this.moveScoreTitle = moveScoreTitle;
-    this.moveScore = moveScore;
-    this.options = options;
-    this.squares = {};
-    [...board.getElementsByClassName('square')].forEach((sq) => {
-      this.squares[sq.id] = sq;
-    });
-    this.setupEvents();
-    this.updateForm();
-    this.adjustCanvas();
-  };
+        const $ = s => document.querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms));
+        const C = { red: '#ef3e4f', green: '#1fb86a', yellow: '#ffc531', blue: '#2f8bff' };
+        const ORDER = ['red', 'green', 'yellow', 'blue'], OFF = { red: 0, green: 13, yellow: 26, blue: 39 };
+        const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+        const ORD = ['1st', '2nd', '3rd', '4th'], MED = ['\u{1F947}', '\u{1F948}', '\u{1F949}', '\u{1F3C5}'];
+        const KEY = 'mh2_hridoy_ludu_save_v2';
+        // 52-cell main loop, grid 15x15, start = red start (1,6) going clockwise
+        const L = [];
+        for (let x = 1; x <= 5; x++)L.push([x, 6]);
+        for (let y = 5; y >= 0; y--)L.push([6, y]);
+        L.push([7, 0]);
+        for (let y = 0; y <= 5; y++)L.push([8, y]);
+        for (let x = 9; x <= 14; x++)L.push([x, 6]);
+        L.push([14, 7], [14, 8]);
+        for (let x = 13; x >= 9; x--)L.push([x, 8]);
+        for (let y = 9; y <= 14; y++)L.push([8, y]);
+        L.push([7, 14], [6, 14]);
+        for (let y = 13; y >= 9; y--)L.push([6, y]);
+        for (let x = 5; x >= 0; x--)L.push([x, 8]);
+        L.push([0, 7], [0, 6]);
+        const COL = { red: i => [1 + i, 7], green: i => [7, 1 + i], yellow: i => [13 - i, 7], blue: i => [7, 13 - i] };
+        const YARD = { red: [0, 0], green: [9, 0], blue: [0, 9], yellow: [9, 9] }, SP = [[2, 2], [4, 2], [2, 4], [4, 4]];
+        const FIN = { red: [-.6, 0], green: [0, -.6], yellow: [.6, 0], blue: [0, .6] };
+        const P = [[4], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
 
-  setupEvents() {
-    window.addEventListener('resize', this.adjustCanvas.bind(this));
-    this.options.showCoordinates.addEventListener('change', this.toggleCoordinates.bind(this));
-    for (let i = 0; i < 4; i ++) {
-      this.form.playerColors[i].addEventListener('input', this.updateFormPlayer.bind(this, i));
-      this.form.playerNames[i].addEventListener('input', this.updateFormPlayer.bind(this, i));
-    }
-    this.form.submit.addEventListener('click', (event) => {
-      event.preventDefault();
-      this.formSubmit();
-    });
-  };
+        const cv = $('#cv'), ctx = cv.getContext('2d'), fx = $('#fx'), fc = fx.getContext('2d');
+        let S = 360, cs = 24, np = 4, bots = true, G = null, paused = false, tt;
 
-  formValid() {
-    let n_players = 0;
-    let colors = {
-      'red': 0,
-      'green': 0,
-      'blue': 0,
-      'yellow': 0
-    };
-    this.form.data.forEach((p) => {
-      if (p.name.length > 0) {
-        n_players += 1;
-        colors[p.color] += 1;
-      }
-    });
-    if (n_players >= 2) {
-      if (colors['red'] < 2 && colors['green'] < 2 && colors['blue'] < 2 && colors['yellow'] < 2) {
-        return true;
-      } else {
-        return false;
-      }
-    } else {
-      return false;
-    }
-  };
-
-  updateFormPlayer(i) {
-    const name = this.form.playerNames[i];
-    const color = this.form.playerColors[i];
-    const head = this.form.playerHeaders[i];
-    this.form.data[i].name = name.value;
-    this.form.data[i].color = color.value;
-    this.form.submit.disabled = !this.formValid();
-    head.classList.remove('score-red', 'score-yellow', 'score-green', 'score-blue');
-    head.classList.add(`score-${color.value}`);
-  };
-
-  updateForm() {
-    for (let i = 0; i <= 3; i ++) {
-      this.updateFormPlayer(i);
-    };
-  };
-
-  formSubmit() {
-    this.form.container.style.display = 'none';
-    const game = new Game(this);
-    this.form.data.forEach((p) => {
-      if (p.name.length > 0) {
-        if (game.botNames.includes(p.name.toUpperCase())) {
-          game.players.push(new Bot(p.name, p.color, game));
-        } else { 
-          if (game.randomNames.includes(p.name.toUpperCase())) {
-            game.players.push(new Random(p.name, p.color, game));
-          } else {
-            game.players.push(new Player(p.name, p.color, game));
-          }
-        }
-        this.addPlayer(p.name, p.color);
-      }
-    });
-    game.start();
-  };
-
-  adjustCanvas() {
-    this.canvas.style.left = this.board.offsetLeft+'px';
-    this.canvas.style.top = this.board.offsetTop+'px';
-  };
-
-  updateStatus(message, color) {
-    this.status.style.paddingLeft = '10px';
-    this.status.style.backgroundColor = 'rgba(255, 255, 255, 0.2)';
-    this.status.style.borderLeft = '5px solid';
-    this.status.style.borderRadius = '20px';
-    this.status.style.borderColor = color;
-    this.status.innerText = message;
-  };
-
-  getSquarePosition(sqId) {
-    const sq = this.squares[sqId.toString()];
-    return [sq.offsetLeft - this.canvas.offsetLeft + 13, sq.offsetTop - this.canvas.offsetTop + 14];
-  };
-
-  openTokenSelection(n) {
-    const button = this.moveButtons[n];
-    button.disabled = false;
-    button.style.display = 'block';
-  };
-
-  closeTokenSelection() {
-    this.moveButtons.forEach((b) => {
-      b.disabled = true;
-      b.style.display = 'none';
-    });
-  };
-
-  addPlayer(name, color) {
-    const player = document.createElement('div');
-    player.innerText = name + ': ';
-    const points = document.createElement('span');
-    points.id = `score-${color}`;
-    player.appendChild(points);
-    player.classList.add('socre', `score-${color}`);
-    player.id = `p-${color}`;
-    player.style.display = 'block';
-    this.players.push(player);
-    this.playerScores[color] = points;
-    this.playersContainer.appendChild(player);
-    this.updatePlayerScore(color, 0);
-  };
-
-  updatePlayerScore(color, score) {
-    this.playerScores[color].innerText = score;
-  };
-
-  updateMoveScore(score, color) {
-    if (!color) {
-      color = 'white';
-    }
-    this.moveScoreTitle.style.color = color;
-    this.moveScore.innerText = score;
-    this.moveScoreContainer.style.borderColor = color;
-    if (color === 'green') {
-      this.moveScoreContainer.style.backgroundColor = 'whitesmoke';
-    } else {
-      this.moveScoreContainer.style.backgroundColor = 'rgba(8 ,8 ,8, 0)';
-    }
-    this.moveScore.style.color = color;
-    if (this.moveScoreContainer.style.display !== 'initial') {
-      this.moveScoreContainer.style.display = 'initial';
-    }
-  };
-
-  setDiceButton(bool) {
-    this.diceButton.disabled = !bool;
-  };
-
-  drawDice(n) {
-    this.dice.forEach((d) => {
-      d.style.display = 'none';
-    });
-    this.dice[n].style.display = 'block';
-  };
-
-  toggleCoordinates() {
-    const squares = Object.values(this.squares);
-    squares.forEach((sq) => {
-      if (sq.innerText === '') {
-        sq.innerText = sq.id;
-        sq.style.textAlign = 'center';
-      } else {
-        sq.innerText = '';
-      }
-    });
-  }
-};
-
-
-class Game {
-
-  botNames = ['BOT', 'HAL'];
-  randomNames = ['RANDOM'];
-
-  constructor(page) {
-    this.page = page;
-    this.turn = 0;
-    this.gameObjects = [];
-    this.players = [];
-    this.currentPlayerIndex = 0;
-    this.tokens = {
-      'green': [],
-      'yellow': [],
-      'red': [],
-      'blue': []
-    };
-    this.sixCount = 0;
-    this.diceRolling = true;
-    this.dice = 0;
-    this.drawDestination = -1;
-    this.ctx = page.canvas.getContext('2d');
-    this.setupEvents();
-  };
-
-  setupEvents() {
-    this.page.diceButton.addEventListener('click', this.rollDice.bind(this));
-    for (let i = 0; i <= 3; i ++) {
-      this.page.moveButtons[i].addEventListener('mouseover', this.setDrawDestination.bind(this, i));
-      this.page.moveButtons[i].addEventListener('mouseout', this.setDrawDestination.bind(this, -1));
-      this.page.moveButtons[i].addEventListener('click', this.inputMove.bind(this, i));
-    }
-  };
-
-  getRandomInt(min, max) {
-    return Math.floor(Math.random() * (max - min + 1)) + min; // The maximum is inclusive and the minimum is inclusive 
-  };
-
-  setDrawDestination(n) {
-    this.drawDestination = n;
-  }
-
-  getTokenStartPosition(color, index) {
-    const greens = [[48.5, 49], [143,49], [48.5,143], [143, 143]];
-    const yellows = [[337, 49], [431, 49], [337, 143], [431, 143]];
-    const reds = [[48.5, 336], [143,336], [48.5, 430], [143, 430]];
-    const blues = [[337, 336], [431, 336], [337, 430], [431, 430]]; 
-    switch (color) {
-      case 'green':
-        return greens[index];
-      case 'yellow':
-        return yellows[index];
-      case 'red':
-        return reds[index];
-      case 'blue':
-        return blues[index];
-      default:
-        throw new Error('No such color');
-    }
-  };
-
-  getTokenEndPosition(color, index) {
-    const center = 480/2;
-    const greens = [[center-30, center-15], [center-30,center-5], [center-30,center+5], [center-30, center+15]];
-    const yellows = [[center-15, center-30], [center-5, center-30], [center+5, center-30], [center+15, center-30]];
-    const reds = [[center-15, center+30], [center-5, center+30], [center+5, center+30], [center+15, center+30]];
-    const blues = [[center+30, center-15], [center+30, center-5], [center+30, center+5], [center+30, center+15]]; 
-    switch (color) {
-      case 'green':
-        return greens[index];
-      case 'yellow':
-        return yellows[index];
-      case 'red':
-        return reds[index];
-      case 'blue':
-        return blues[index];
-      default:
-        throw new Error('No such color');
-    }
-  };
-
-  getPath(color) {
-    let result = [];
-    switch (color) {
-      case 'green':
-        for (let  i = 1; i <= 52; i++) {
-          result.push(i.toString());
-        }
-        result.push(result[0])
-        for (let i = 1; i <= 5; i++) {
-          result.push(`g${i.toString()}`);
-        }
-        return result;
-      case 'yellow':
-        for (let  i = 14; i <= 52; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 14; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 5; i++) {
-          result.push(`y${i.toString()}`);
-        }
-        return result;
-      case 'red':
-        for (let  i = 40; i <= 52; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 40; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 5; i++) {
-          result.push(`r${i.toString()}`);
-        }
-        return result;
-      case 'blue':
-        for (let  i = 27; i <= 52; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 27; i++) {
-          result.push(i.toString());
-        }
-        for (let i = 1; i <= 5; i++) {
-          result.push(`b${i.toString()}`);
-        }
-        return result;
-      default:
-        throw new Error('No such color');
-    }
-  };
-
-  checkKill(token) {
-    let r = false;
-    const otherTokens = this.gameObjects.map((obj) => {
-      if (obj.color && obj.color != token.color) {
-        return obj;
-      } else {
-        return null;
-      }
-    });
-    otherTokens.forEach((t) => {
-      if (t && t.steps >= 0) {
-        if (token.path[token.steps] === t.path[t.steps] && !t.finished) {
-          r = t;
-        }
-      }
-    })
-    return r;
-  };
-
-  tokensInRange(token) {
-    let distances = [];
-    if (token.steps < 0 || token.steps > 52) {
-      return distances;
-    }
-    let _t = {...token};
-    for (let i = 1; i < 7; i++) {
-      _t.steps -= 1;
-      if (_t.steps < -0) {
-        _t.steps = 51;
-      }
-      let collision = this.checkKill(_t);
-      if (collision && collision.steps + i <= 52) {
-        distances.push(i);
-        }
-    }
-    return distances;
-  };
-
-  currentPlayer() {
-    return this.players[this.currentPlayerIndex];
-  };
-
-  checkWinner() {
-    let r = false;
-    this.players.forEach((p) => {
-      if (p.score >= 4) {
-        r = p;
-      }
-    });
-    return r;
-  };
-
-  nextMove() {
-    if (!this.checkWinner()) {
-      if (this.dice !== 6) {
-        this.currentPlayerIndex += 1;
-      } else {
-        if (this.sixCount >= 3) {
-          this.currentPlayerIndex += 1;
-          this.sixCount = 0;
-        }
-      }
-      if (this.currentPlayerIndex >= this.players.length) {
-        this.currentPlayerIndex = 0;
-      }
-      const p = this.currentPlayer();
-      this.diceRolling = true;
-      this.page.setDiceButton(true);
-      this.page.updateStatus(`${p.name}, roll the dice!`, p.color);
-      this.turn += 1;
-      if (p.bot) {
-        setTimeout(() => {
-          this.rollDice();
-        }, p.diceTimeout);
-      }
-    }
-  };
-
-  inputMove(tokenIndex) {
-    this.drawDestination = -1;
-    const player = this.currentPlayer();
-    player.tokens.forEach((token) => {
-      token.showNumber = false;
-    });
-    let token = player.tokens[tokenIndex];
-    this.page.closeTokenSelection();
-    token.callback = () => {
-      let kill = this.checkKill(token);
-      if (kill) {
-        kill.reset();
-      };
-      this.nextMove();
-      token.callback = () => null;
-    }
-    token.walkSteps(this.dice);
-  };
-
-  rollDice() {
-    this.page.setDiceButton(false);
-    this.diceRolling = false;
-    const player = this.currentPlayer();
-    if (player.name.toUpperCase() === 'BEAST') {
-      this.dice = 6;
-    }
-    const n = this.dice;
-    this.page.drawDice(n);
-    if (n === 6) {
-      this.sixCount += 1
-    } else {
-      this.sixCount = 0;
-    }
-    let noMoves = true;
-    for (let i = 0; i <= 3; i++) {
-      let token = player.tokens[i];
-      if (token.canMove(n)) {
-        this.page.openTokenSelection(i);
-        noMoves = false;
-        token.showNumber = true;
-      }
-    }
-    if (noMoves) {
-      this.page.updateStatus(`${player.name} cannot move!`, player.color);
-      setTimeout(() => {
-        this.nextMove();
-      }, 800);
-    } else {
-      this.page.updateStatus(`${player.name}, select a token to move.`, player.color);
-      if (player.bot) {
-        setTimeout(() => {
-          player.pickToken();
-        }, player.pickTimeout);
-      }
-    }
-  };
-
-  draw() {
-    this.ctx.clearRect(0, 0, this.page.canvas.width, this.page.canvas.height);
-    this.ctx.globalAlpha = 1;
-    this.gameObjects.forEach((gameobj) => {
-      gameobj.draw(this.ctx);
-    });
-    this.currentPlayer().redrawTokens(this.ctx);
-    const winner = this.checkWinner();
-    if (winner) {
-      this.ctx.fillStyle = 'rgba(2, 2, 2, 0.6)';
-      this.ctx.fillRect(60, 60, 350, 110);
-      this.ctx.fillStyle = winner.color;
-      this.ctx.font = '44px Helvetica';
-      this.ctx.fontWeight = 'bolder';
-      this.ctx.fillText(`${winner.name} wins!`, 65, 120, 335);
-      this.page.updateStatus(`${winner.name} wins!`, winner.color);
-    }
-  };
-
-  gameLoop() {
-    this.gameObjects.forEach((gameObj) => {
-      gameObj.move();
-    });
-    this.players.forEach((p) => {
-      p.updateStepsWaled();
-    });
-    if (this.diceRolling) {
-      this.dice = this.getRandomInt(1,6);
-      this.page.drawDice(this.dice);
-    }
-    this.draw();
-    requestAnimationFrame(this.gameLoop.bind(this));
-  };
-
-  start() {
-    if (this.players.length >= 2) {
-      const p = this.currentPlayer();
-      this.page.setDiceButton(true);
-      this.page.updateStatus(`${p.name}, roll the dice!`, p.color);
-      this.gameLoop();
-      if (p.bot) {
-        setTimeout(() => {
-          this.rollDice();
-        }, p.diceTimeout);
-      }
-    }
-  };
-};
-
-
-class Token {
-
-  constructor(color, index, player, game) {
-    this.game = game;
-    this.player = player;
-    this.steps = -1;
-    this.path = game.getPath(color);
-    this.color = color; 
-    this.index = index;
-    this.showNumber = false;
-    this.finished = false;
-    this.size = 10;
-    const position = game.getTokenStartPosition(color, index);
-    this.x = position[0];
-    this.y = position[1];
-    this.target = [this.x, this.y];
-    this.hspeed = 0;
-    this.vspeed = 0;
-    this.shrinking = false;
-    this.itinerary = [];
-    this.callback = () => null;
-    game.tokens[color].push(this);
-    game.gameObjects.push(this);
-  };
-
-  canMove(n) {
-    let r = true;
-    if (this.game.sixCount >= 3) {
-      r = false;
-    }
-    if (this.steps < 0 && this.game.dice !== 6) {
-      r = false;
-    }
-    if (this.finished) {
-      r = false;
-    }
-    this.player.tokens.forEach((t) => {
-      if (!t.finished && this.steps + n === t.steps) {
-        r = false;
-      }
-    })
-    return r;
-  };
-
-  walkSteps(n) {
-    let hasFinished = false;
-    const step = n / Math.abs(n);
-    for (let i = step; Math.abs(i) <= Math.abs(n); i += step) {
-      let target = [];
-      const s = this.steps;
-      if (s + i >= this.path.length) {
-        target = this.game.getTokenEndPosition(this.color, this.index);
-        hasFinished = true;
-      } else {
-        const sqId = this.path[s + i];
-        target = this.game.page.getSquarePosition(sqId);
-      }
-      this.itinerary.push([...target, step]);
-    }
-    if (hasFinished) {
-      this.finished = true;
-      this.player.score += 1;
-      this.shrinking = true;
-      this.player.redrawScore();
-    }
-  };
-
-  move() {
-    if (this.shrinking) {
-      this.size -= 0.1;
-      if (this.size < 5) {
-        this.size = 5;
-        this.shrinking = false;
-      }
-    }
-    if (this.itinerary.length > 0) {
-      this.target = this.itinerary[0];
-      if (this.target !== [this.x, this.y]) {
-        if (this.hspeed === 0 && this.vspeed === 0) {
-          this.hspeed = (this.target[0] - this.x) / 8;
-          this.vspeed = (this.target[1] - this.y) / 8;
-        }
-        if (Math.abs(this.x - this.target[0]) <= Math.abs(this.hspeed)) {
-          this.x = this.target[0];
-          this.hspeed = 0;
-        }
-        if (Math.abs(this.y - this.target[1]) <= Math.abs(this.vspeed)) {
-          this.y = this.target[1];
-          this.vspeed = 0;
-        }
-        if (this.hspeed === 0 && this.vspeed === 0) {
-          const move = this.itinerary.shift();
-          if (move[2]) {
-            this.steps += move[2];
-          } else {
-            this.steps += 1;
-          }
-          if (this.itinerary.length === 0) {
-            this.callback();
-          }
-        }
-        this.x += this.hspeed;
-        this.y += this.vspeed;
-      } else {
-        this.hspeed = 0;
-        this.vspeed = 0;
-      }
-    }
-  };
-
-  reset() {
-    if (this.steps >= 0) {
-      this.callback = () => {
-        this.steps = -1;
-        this.callback = () => null;
-      }
-      this.itinerary.push([...this.game.getTokenStartPosition(this.color, this.index), 0]);
-    }
-  };
-
-  draw(ctx) {
-    const p = this.game.currentPlayer();
-    ctx.strokeStyle = 'black';
-    ctx.fillStyle = this.color;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size, 0, 2 * Math.PI);
-    ctx.lineWidth = 4;
-    ctx.stroke();
-    ctx.fill();
-    if (p.color === this.color && this.game.drawDestination === this.index) {
-      const d = this.game.dice;
-      let position;
-      let gSize = this.size;
-      if (this.steps + d < this.path.length) {
-        position = this.game.page.getSquarePosition(this.path[this.steps + d]);
-      } else {
-        position = this.game.getTokenEndPosition(this.color, this.index);
-        gSize = this.size / 2;
-      }
-      ctx.fillStyle = this.color;
-      ctx.globalAlpha = 0.6;
-      ctx.beginPath();
-      ctx.arc(...position, gSize, 0, 2 * Math.PI);
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.lineWidth = 2;
-      ctx.moveTo(this.x, this.y);
-      ctx.lineTo(...position);
-      ctx.strokeStyle = 'silver';
-      ctx.stroke();
-    }
-    if (this.showNumber) {
-      ctx.fillStyle = 'white';
-      if (this.color === 'yellow') {
-        ctx.fillStyle = 'black';
-      }
-      ctx.font = '18px Helvetica';
-      ctx.fillText((this.index+1), this.x-5, this.y+6);
-    }
-  };
-};
-
-
-class Player {
-  constructor(name, color, game) {
-    this.game = game;
-    this.name = name;
-    this.color = color;
-    this.score = 0;
-    this.stepsWalked = -4;
-    this.tokens = [];
-    for (let i = 0; i <= 3; i++) {
-      this.tokens.push(new Token(color, i, this, this.game));
-    }
-  };
-
-  updateStepsWaled() {
-    let n = 0;
-    this.tokens.forEach((t) => {
-      n += t.steps;
-    })
-    this.stepsWalked = n;
-  };
-
-  redrawScore() {
-    this.game.page.updatePlayerScore(this.color, this.score);
-  };
-
-  redrawTokens(c) {
-    this.tokens.forEach((t) => {
-      t.draw(c);
-    })
-  };
-
-  hasTokensHome() {
-    let r = false;
-    this.tokens.forEach((t) => {
-      if (t.steps == -1) {
-        r = true;
-      }
-    })
-    return r;
-  };
-};
-
-class Random extends Player {
-  constructor(name, color, game) {
-    super(name, color, game);
-    this.bot = true;
-    this.clickTimeout = 400;
-    this.diceTimeout = 400;
-    this.pickTimeout = 800;
-  };
-
-  pickToken() {
-    let moveTokenButtons = [];
-    this.game.page.moveButtons.forEach((b) => {
-      if (b.style.display !== 'none') {
-        moveTokenButtons.push(b);
-      }
-    });
-    let pick = this.game.getRandomInt(0, moveTokenButtons.length - 1);
-    moveTokenButtons[pick].classList.add('bot-select');
-    let n = parseInt(moveTokenButtons[pick].id.charAt(5) - 1);
-    this.game.setDrawDestination(n);
-    setTimeout(() => {
-      moveTokenButtons[pick].classList.remove('bot-select');
-      this.game.setDrawDestination(-1);
-      moveTokenButtons[pick].click();
-    }, this.clickTimeout);
-  };
-};
-
-class Bot extends Player {
-  constructor(name, color, game) {
-    super(name, color, game);
-    this.bot = true;
-    this.clickTimeout = 800;
-    this.diceTimeout = 600;
-    this.pickTimeout = 1600;
-    this.safety = 10;
-    this.killBonus = 300;
-  }
-  pickToken() {
-    let moveTokenButtons = [];
-    this.game.page.moveButtons.forEach((b) => {
-      if (b.style.display !== 'none') {
-        moveTokenButtons.push(b);
-      }
-    })
-    let pick;
-    const baseDistanceBonus = this.safety * 10;
-    if (moveTokenButtons.length > 0) {
-      let movableTokens = moveTokenButtons.map((b) => {
-        let index = parseInt(b.id.charAt(5) - 1);
-        let t = this.tokens[index];
-        return t;
-      })
-      let moveScores = [];
-      const d = this.game.dice;
-      console.log(`Turn: ${this.game.turn}: ${this.color} rolls ${d}`);
-      for (let id = 0; id < movableTokens.length; id++) {
-        const _token = { ...movableTokens[id] };
-        let score = 0;
-        const s = _token.steps;
-        const sqSixBonus = (s * this.safety / 10);
-        const previousDs = this.game.tokensInRange(_token);
-        if (previousDs.length > 0) {
-          previousDs.forEach((distance) => {
-            score += baseDistanceBonus;
-            score += (7 - distance) * this.safety;
-          })
-        }
-        if (s === 5 && this.hasTokensHome()) {
-          score += 1 * this.safety; // vacate sq6 bonus
-        }
-        if (s === -1) {
-          score += baseDistanceBonus * 3; // exit home bonus
-        }
-        if (s <= 52 && s + d > 52) {
-          score += baseDistanceBonus; 
-        }
-        if (s > 52) {
-          score = (s - 52) * (this.safety * -1) + 1; // inside safe zone
-        }
-        const oldSq = _token.path[_token.steps];
-        if (oldSq) {
-          this.game.players.forEach((p) => {
-            // Check if square six is dangerous.
-            if (p.color !== _token.color && p.hasTokensHome()) {
-              if (p.color === 'green' && oldSq === '6') {
-                score -= baseDistanceBonus + sqSixBonus;
-              }
-              if (p.color === 'yelow' && oldSq === '19') {
-                score -= baseDistanceBonus + sqSixBonus;
-              }
-              if (p.color === 'blue' && oldSq === '32') {
-                score -= baseDistanceBonus + sqSixBonus;
-              }
-              if (p.color === 'red' && oldSq === '45') {
-                score -= baseDistanceBonus + sqSixBonus;
-              }
-            }
-          });
-        }
-        _token.steps += d; // Simulate token movement.
-        const victim = this.game.checkKill(_token);
-        if (victim) {
-          if (victim instanceof Bot) {
-            score -= victim.player.stepsWalked+4;
-            score -= victim.steps/10;
-            score -= this.killBonus*1.5;
-          } else {
-            score += victim.player.stepsWalked+4;
-            score += victim.steps/10;
-            score += this.killBonus;
-          }
-        }
-        const newSq = _token.path[_token.steps];
-        this.game.players.forEach((p) => {
-          // Check if square six is dangerous.
-          if (p.color !== _token.color && p.hasTokensHome()) {
-            if (p.color === 'green' && newSq === '6') {
-              score -= baseDistanceBonus + sqSixBonus;
-            }
-            if (p.color === 'yelow' && newSq === '19') {
-              score -= baseDistanceBonus + sqSixBonus;
-            }
-            if (p.color === 'blue' && newSq === '32') {
-              score -= baseDistanceBonus + sqSixBonus;
-            }
-            if (p.color === 'red' && newSq === '45') {
-              score -= baseDistanceBonus + sqSixBonus;
-            }
-          }
+        // ---------- UI slots (dice beside each player) ----------
+        function face(c, n) { [...$('#s-' + c + ' .die').children].forEach((e, i) => e.classList.toggle('on', P[n].includes(i))) }
+        const SL = {};
+        ORDER.forEach(c => {
+            const d = document.createElement('div');
+            d.className = 'slot' + (c === 'green' || c === 'yellow' ? ' rev' : ''); d.id = 's-' + c; d.style.setProperty('--c', C[c]);
+            d.innerHTML = '<div class="info"><b class="av"></b><span class="nm"></span><span class="rank"></span></div><div class="die">' + '<i></i>'.repeat(9) + '</div>';
+            d.querySelector('.die').onclick = () => { if (G && !G.over && !paused && cur().c === c && !cur().bot) roll() };
+            SL[c] = d;
         });
-        const nextDs = this.game.tokensInRange(_token);
-        if (nextDs.length > 0) {
-          nextDs.forEach((distance) => {
-            score -= baseDistanceBonus;
-            score -= (7 - distance) * this.safety;
-          });
+        $('#top').append(SL.red, SL.green); $('#bot').append(SL.blue, SL.yellow);
+        ORDER.forEach(c => face(c, 1));
+
+        function showRank(p) {
+            const s = $('#s-' + p.c), r = s.querySelector('.rank');
+            r.textContent = ''; void r.offsetWidth; r.textContent = MED[p.rank - 1] + ' ' + ORD[p.rank - 1];
+            s.classList.add('done');
         }
-        moveScores.push({
-          'id': id,
-          'num': _token.index + 1,
-          'score': score,
-          'steps': s
+        function setupSlots() {
+            ORDER.forEach(c => {
+                const s = $('#s-' + c), p = G.pl.find(q => q.c === c);
+                s.style.visibility = p ? 'visible' : 'hidden';
+                s.classList.remove('done', 'on', 'rolling'); s.querySelector('.rank').textContent = ''; face(c, 1);
+                if (p) { s.querySelector('.nm').textContent = p.name; if (p.rank) showRank(p) }
+            });
+        }
+
+        // ---------- board geometry ----------
+        function xy(t) {
+            if (t.p < 0) { const y = YARD[t.c], s = SP[t.i]; return [y[0] + s[0], y[1] + s[1]] }
+            if (t.p <= 50) { const c = L[(OFF[t.c] + t.p) % 52]; return [c[0] + .5, c[1] + .5] }
+            if (t.p < 56) { const c = COL[t.c](t.p - 51); return [c[0] + .5, c[1] + .5] }
+            const f = FIN[t.c]; return [7.5 + f[0] + (t.i - 1.5) * (f[0] ? 0 : .15), 7.5 + f[1] + (t.i - 1.5) * (f[1] ? 0 : .15)]
+        }
+        function resize() {
+            const dpr = devicePixelRatio || 1;
+            S = Math.floor(Math.max(150, Math.min(innerWidth - 16, innerHeight - 250, 640)) / 15) * 15; cs = S / 15;
+            cv.width = cv.height = S * dpr; cv.style.width = cv.style.height = S + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            fx.width = innerWidth * dpr; fx.height = innerHeight * dpr; fc.setTransform(dpr, 0, 0, dpr, 0, 0);
+            document.documentElement.style.setProperty('--S', S + 'px');
+        }
+        addEventListener('resize', resize); resize();
+
+        function star(x, y, r, col) { ctx.fillStyle = col; ctx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr) } ctx.fill() }
+        function drawBoard() {
+            const u = cs; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
+            ORDER.forEach(c => {
+                const y = YARD[c];
+                ctx.fillStyle = C[c]; ctx.fillRect(y[0] * u, y[1] * u, 6 * u, 6 * u);
+                ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect((y[0] + 1) * u, (y[1] + 1) * u, 4 * u, 4 * u, u * .5); ctx.fill();
+                SP.forEach(s => { ctx.fillStyle = C[c] + '55'; ctx.beginPath(); ctx.arc((y[0] + s[0]) * u, (y[1] + s[1]) * u, u * .45, 0, 7); ctx.fill(); ctx.strokeStyle = C[c]; ctx.lineWidth = 2; ctx.stroke() });
+            });
+            ctx.lineWidth = 1; ctx.strokeStyle = '#8a97ad';
+            const cell = (x, y, f) => { ctx.fillStyle = f; ctx.fillRect(x * u, y * u, u, u); ctx.strokeRect(x * u, y * u, u, u) };
+            L.forEach(([x, y]) => cell(x, y, '#fff'));
+            ORDER.forEach(c => {
+                for (let i = 0; i < 5; i++) { const q = COL[c](i); cell(q[0], q[1], C[c]) }
+                const s = L[OFF[c]]; cell(s[0], s[1], C[c]);
+            });
+            SAFE.forEach(i => { const [x, y] = L[i]; const own = ORDER.some(c => OFF[c] === i); star((x + .5) * u, (y + .5) * u, u * .32, own ? '#fff' : '#9aa6bd') });
+            const m = 7.5 * u, tri = (a, b, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(a[0] * u, a[1] * u); ctx.lineTo(b[0] * u, b[1] * u); ctx.lineTo(m, m); ctx.fill() };
+            tri([6, 6], [6, 9], C.red); tri([6, 6], [9, 6], C.green); tri([9, 6], [9, 9], C.yellow); tri([6, 9], [9, 9], C.blue);
+        }
+
+        // ---------- paper bomb (confetti) ----------
+        const PC = ['#ef3e4f', '#1fb86a', '#ffc531', '#2f8bff', '#ffffff', '#ff7ad9', '#7af0ff'];
+        let FX = [], lastT = 0;
+        function bomb(sx, sy, n, pal) {
+            for (let i = 0; i < n; i++) {
+                const a = Math.random() * 6.283, v = 150 + Math.random() * 480;
+                FX.push({ x: sx, y: sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 220, rot: Math.random() * 6.28, vr: (Math.random() - .5) * 16, w: 5 + Math.random() * 7, h: 3 + Math.random() * 5, col: pal[Math.random() * pal.length | 0], life: 0, max: 1.6 + Math.random() * 1.3 });
+            }
+        }
+        function burstGrid(gx, gy, n, pal) { const r = cv.getBoundingClientRect(); bomb(r.left + gx * cs, r.top + gy * cs, n, pal || PC) }
+        function drawFX(now) {
+            const dt = Math.min(.05, (now - lastT) / 1000 || 0); lastT = now;
+            fc.clearRect(0, 0, innerWidth, innerHeight);
+            FX = FX.filter(p => p.life < p.max);
+            for (const p of FX) {
+                p.life += dt; p.vy += 720 * dt; p.vx *= 1 - 1.6 * dt; p.vy *= 1 - 1.1 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+                fc.save(); fc.globalAlpha = Math.max(0, Math.min(1, (p.max - p.life) / .5));
+                fc.translate(p.x, p.y); fc.rotate(p.rot); fc.scale(1, Math.cos(p.life * 9 + p.w));
+                fc.fillStyle = p.col; fc.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); fc.restore();
+            }
+        }
+
+        // ---------- save / load (survives reload) ----------
+        function save() {
+            try {
+                if (!G || G.over) { localStorage.removeItem(KEY); return }
+                localStorage.setItem(KEY, JSON.stringify({ np, bots, cur: G.cur, d: G.d, phase: G.phase, rc: G.rc, pl: G.pl.map(p => ({ c: p.c, bot: p.bot, name: p.name, rank: p.rank || 0, t: p.t.map(t => t.p) })) }));
+            } catch (e) { }
+        }
+        function clearSave() { try { localStorage.removeItem(KEY) } catch (e) { } }
+        function load() {
+            try {
+                const s = JSON.parse(localStorage.getItem(KEY));
+                if (!s || !Array.isArray(s.pl) || s.pl.length < 2) return null;
+                if (!s.pl.every(p => C[p.c] && Array.isArray(p.t) && p.t.length === 4 && p.t.every(v => Number.isInteger(v) && v >= -1 && v <= 56))) return null;
+                np = s.np; bots = !!s.bots;
+                G = {
+                    cur: Math.min(s.cur | 0, s.pl.length - 1), d: s.d || 1, mv: [], phase: 'busy', over: false, rc: s.rc || 0,
+                    pl: s.pl.map(p => ({ c: p.c, bot: !!p.bot, name: String(p.name || ''), rank: p.rank || 0, t: p.t.map((v, i) => { const t = { c: p.c, i, p: v, h: 0 }; [t.x, t.y] = xy(t); return t }) }))
+                };
+                return s;
+            } catch (e) { return null }
+        }
+
+        // ---------- game ----------
+        const cur = () => G.pl[G.cur];
+        function start() {
+            const cols = np === 2 ? ['red', 'yellow'] : np === 3 ? ['red', 'green', 'yellow'] : ORDER;
+            G = { cur: 0, d: 1, mv: [], phase: 'roll', over: false, rc: 0, pl: cols.map((c, k) => ({ c, bot: bots && k > 0, name: bots && k > 0 ? 'CPU' : 'P' + (k + 1), rank: 0, t: [0, 1, 2, 3].map(i => { const t = { c, i, p: -1, h: 0 };[t.x, t.y] = xy(t); return t }) })) };
+            setupSlots(); paused = false;
+            $('#menu').style.display = 'none'; ensureSentinel(); turnStart();
+        }
+        function resumeGame(s) {
+            setupSlots(); $('#menu').style.display = 'none';
+            if (s.phase === 'pick') {
+                const mv = cur().t.filter(t => can(t, G.d));
+                if (mv.length) {
+                    ORDER.forEach(c => $('#s-' + c).classList.toggle('on', cur().c === c));
+                    face(cur().c, G.d); G.mv = mv; G.phase = 'pick';
+                    toast(cur().bot ? 'CPU turn' : cur().name + ': tap a token');
+                    if (cur().bot) { const g = G; setTimeout(() => { if (G === g && G.phase === 'pick') doMove(best()) }, 900) }
+                    return;
+                }
+            }
+            G.phase = 'roll'; turnStart();
+        }
+        function turnStart() {
+            ORDER.forEach(c => $('#s-' + c).classList.toggle('on', cur().c === c));
+            toast(cur().bot ? 'CPU turn' : cur().name + ': tap dice');
+            save();
+            if (cur().bot) setTimeout(roll, 900);
+        }
+        async function roll() {
+            if (paused) { setTimeout(roll, 300); return }
+            if (!G || G.phase !== 'roll' || G.over) return; G.phase = 'busy'; const g = G;
+            const s = $('#s-' + cur().c); s.classList.add('rolling');
+            for (let i = 0; i < 9; i++) { face(cur().c, 1 + Math.floor(Math.random() * 6)); await sleep(70); if (G !== g) return }
+            s.classList.remove('rolling');
+            const d = 1 + Math.floor(Math.random() * 6); G.d = d; face(cur().c, d);
+            const mv = cur().t.filter(t => can(t, d));
+            if (!mv.length) { toast(d === 6 ? 'Blocked!' : 'No move'); await sleep(900); if (G !== g) return; return next(false) }
+            G.mv = mv; G.phase = 'pick'; save();
+            if (cur().bot) { await sleep(700); while (paused) await sleep(150); if (G !== g) return; doMove(best()) }
+            else toast('Tap a glowing token')
+        }
+        const can = (t, d) => t.p < 0 ? d === 6 : t.p + d <= 56;
+        function hit(t, np) { if (np > 50) return []; return G.pl.filter(q => q !== cur()).flatMap(q => q.t.filter(o => o.p >= 0 && o.p <= 50 && (OFF[o.c] + o.p) % 52 === (OFF[t.c] + np) % 52)) }
+        function score(t) {
+            const n = t.p < 0 ? 0 : t.p + G.d; let s = n; if (n === 56) s += 80; if (t.p < 0) s += 50;
+            if (n <= 50) { if (SAFE.has((OFF[t.c] + n) % 52)) s += 25; else if (hit(t, n).length) s += 100 }
+            return s + Math.random();
+        }
+        const best = () => G.mv.map(t => [t, score(t)]).sort((a, b) => b[1] - a[1])[0][0];
+        function tween(t, x, y, ms, hop) { return new Promise(r => { const x0 = t.x, y0 = t.y, t0 = performance.now(); (function f(n) { let k = Math.min(1, (n - t0) / ms); const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; t.x = x0 + (x - x0) * e; t.y = y0 + (y - y0) * e; t.h = hop ? Math.sin(Math.PI * k) * .3 : 0; k < 1 ? requestAnimationFrame(f) : r() })(t0) }) }
+        async function doMove(t) {
+            if (!G || G.phase !== 'pick') return; const g = G, d = G.d, me = cur(); G.phase = 'busy'; G.mv = [];
+            if (t.p < 0) { t.p = 0; const [x, y] = xy(t); await tween(t, x, y, 300, 1) }
+            else for (let k = 0; k < d; k++) { t.p++; const [x, y] = xy(t); await tween(t, x, y, 150, 1); if (G !== g) return }
+            if (G !== g) return;
+            let cap = false;
+            if (t.p <= 50 && !SAFE.has((OFF[t.c] + t.p) % 52)) hit(t, t.p).forEach(o => { burstGrid(o.x, o.y, 30, [C[o.c], '#fff']); o.p = -1; cap = true; const [x, y] = xy(o); tween(o, x, y, 500, 1) });
+            if (cap) { toast('Captured! \u{1F4A5}'); await sleep(550); if (G !== g) return }
+            const fin = t.p === 56;
+            if (fin) { toast('Home! \u{1F3E0}'); burstGrid(t.x, t.y, 90, PC) }
+            if (me.t.every(k => k.p === 56)) {
+                me.rank = ++G.rc; showRank(me);
+                toast(MED[me.rank - 1] + ' ' + me.name + ' (' + me.c + ') ' + ORD[me.rank - 1] + '!', 1800);
+                burstGrid(7.5, 7.5, 150, PC); setTimeout(() => burstGrid(3, 4, 70, PC), 250); setTimeout(() => burstGrid(12, 4, 70, PC), 450);
+                const rem = G.pl.filter(q => !q.rank);
+                if (rem.length <= 1) {
+                    if (rem[0]) { rem[0].rank = ++G.rc; showRank(rem[0]) }
+                    G.over = true; save();
+                    await sleep(2200); if (G !== g) return;
+                    const res = G.pl.slice().sort((a, b) => a.rank - b.rank).map(p => MED[p.rank - 1] + ' ' + ORD[p.rank - 1] + ' — ' + p.name + ' (' + p.c + ')').join('<br>');
+                    return showMenu('Game over!<br>' + res);
+                }
+                save(); await sleep(1300); if (G !== g) return;
+                return next(false);
+            }
+            const extra = d === 6 || cap || fin;
+            if (extra && !cap && !fin) toast('6! Roll again');
+            next(extra);
+        }
+        function next(extra) {
+            if (!extra || cur().rank) { do { G.cur = (G.cur + 1) % G.pl.length } while (cur().rank) }
+            G.phase = 'roll'; turnStart();
+        }
+        cv.addEventListener('pointerdown', e => {
+            if (!G || G.phase !== 'pick' || cur().bot || paused) return;
+            const r = cv.getBoundingClientRect(), gx = (e.clientX - r.left) / cs, gy = (e.clientY - r.top) / cs;
+            let b = null, bd = .9;
+            G.mv.forEach(t => { const d = Math.hypot(t.x + (t._o || 0) - gx, t.y - .12 - gy); if (d < bd) { bd = d; b = t } });
+            if (b) { navigator.vibrate && navigator.vibrate(15); doMove(b) }
         });
+
+        // ---------- drawing ----------
+        function drawTok(t, now) {
+            const mov = t._m, ox = t._o || 0, sc = t._s || 1, p = .5 + .5 * Math.sin(now / 170);
+            const x = (t.x + ox) * cs, r = cs * .36 * sc;
+            let yy = t.y - t.h; if (mov) yy -= .12 + .05 * Math.sin(now / 150);   // movable token rises up
+            const y = yy * cs;
+            ctx.fillStyle = '#0004'; ctx.beginPath(); ctx.ellipse(x, t.y * cs + r * .7, r * .9, r * .4, 0, 0, 7); ctx.fill();
+            if (mov) {
+                const gr = ctx.createRadialGradient(x, y, r * .4, x, y, r * (2.1 + .4 * p));
+                gr.addColorStop(0, C[t.c] + 'dd'); gr.addColorStop(1, C[t.c] + '00');
+                ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r * (2.1 + .4 * p), 0, 7); ctx.fill();
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.globalAlpha = .55 + .45 * p;
+                ctx.beginPath(); ctx.arc(x, y, r + 4 + p * 3, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+                ctx.shadowColor = C[t.c]; ctx.shadowBlur = 12 + 16 * p;
+            }
+            ctx.fillStyle = C[t.c]; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+            if (mov) { ctx.fillStyle = 'rgba(255,255,255,' + (.12 + .38 * p) + ')'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill() }   // light-bulb blink
+            ctx.strokeStyle = '#0005'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r * .55, 0, 7); ctx.stroke();
+            ctx.fillStyle = '#fff6'; ctx.beginPath(); ctx.arc(x - r * .3, y - r * .3, r * .2, 0, 7); ctx.fill();
         }
-        moveScores.sort((a, b) => {
-          if (a.score < b.score) return 1;
-          if (a.score > b.score) return -1;
-          if (a.steps < b.steps) return 1;
-          if (a.steps > b.steps) return -1;
-          return 0;
-        })
-        pick = moveScores[0]['id'];
-        const moveSc = moveScores[0].score;
-        this.game.page.updateMoveScore(moveSc, this.color);
-      }
-    moveTokenButtons[pick].classList.add('bot-select');
-    let n = parseInt(moveTokenButtons[pick].id.charAt(5) - 1);
-    this.game.setDrawDestination(n);
-    setTimeout(() => {
-      moveTokenButtons[pick].classList.remove('bot-select');
-      this.game.setDrawDestination(-1);
-      moveTokenButtons[pick].click();
-    }, this.clickTimeout);
-  };
-};
+        function frame(now) {
+            drawBoard();
+            if (G) {
+                const all = G.pl.flatMap(p => p.t), grp = {}, pick = G.phase === 'pick' && !G.over;
+                all.forEach(t => { t._m = pick && G.mv.includes(t); const k = Math.round(t.x * 4) + ',' + Math.round(t.y * 4); (grp[k] = grp[k] || []).push(t) });
+                Object.values(grp).forEach(a => a.forEach((t, i) => { t._o = a.length > 1 ? (i - (a.length - 1) / 2) * .24 : 0; t._s = a.length > 1 && !t._m ? .78 : 1 }));
+                // movable tokens are drawn last => they always sit on top of other colours
+                all.sort((a, b) => (a._m - b._m) || (a.y - b.y)).forEach(t => drawTok(t, now));
+            }
+            drawFX(now);
+            requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
 
+        // ---------- menu / toast ----------
+        function toast(m, ms) { const e = $('#toast'); e.textContent = m; e.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('show'), ms || 1100) }
+        function showMenu(m) { $('#msg').innerHTML = m; $('#menu').style.display = 'flex' }
+        function seg(id, fn) { $(id).onclick = e => { const b = e.target.closest('.opt'); if (!b) return; $(id).querySelectorAll('.opt').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); fn(+b.dataset.v) } }
+        seg('#optN', v => np = v); seg('#optM', v => bots = !!v);
+        function syncOpts() {
+            $('#optN').querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', +b.dataset.v === np));
+            $('#optM').querySelectorAll('.opt').forEach(b => b.classList.toggle('sel', !!+b.dataset.v === bots));
+        }
+        $('#go').onclick = start;
 
-function loadPage() {
-  const pageConfig = {
-    form: {
-      container: document.getElementById('game-form'),
-      playerNames: [],
-      playerColors: [],
-      playerHeaders: [],
-      submit: document.getElementById('start'),
-      data: []
-    },
-    canvas: document.getElementById('gameBoard'),
-    board: document.getElementsByClassName('board')[0],
-    playersContainer: document.getElementById('players'),
-    moveButtons: [],
-    status: document.getElementById('status'),
-    dice: [],
-    diceButton: document.getElementById('roll'),
-    moveScoreContainer: document.getElementsByClassName('move-score-container')[0],
-    moveScoreTitle: document.getElementsByClassName('move-title')[0],
-    moveScore: document.getElementById('move-score'),
-    options: {
-      showCoordinates: document.getElementById('show-coordinates')
-    }
-  };
-  for (let i = 0; i < 4; i ++) {
-    pageConfig.form.playerNames.push(document.getElementById(`p${(i+1)}-name`));
-    pageConfig.form.playerColors.push(document.getElementById(`p${(i+1)}-color`));
-    pageConfig.form.playerHeaders.push(document.getElementById(`p${(i+1)}-h`));
-    pageConfig.form.data.push({ name: '', color: '' });
-    pageConfig.moveButtons.push(document.getElementById(`move-${i+1}`));
-  }
-  for (let i = 0; i <= 6; i ++) {
-    pageConfig.dice.push(document.getElementById(`d${i}`));
-  }
-  return new Page(pageConfig);
-};
+        // ---------- back button / quit confirm ----------
+        function ensureSentinel() { try { if (!(history.state && history.state.g)) history.pushState({ g: 1 }, '') } catch (e) { } }
+        function ask() { if (!G || G.over) return; paused = true; $('#confirm').style.display = 'flex' }
+        function quit() {
+            G = null; clearSave(); paused = false;
+            ORDER.forEach(c => $('#s-' + c).classList.remove('on', 'rolling', 'done'));
+            showMenu('');
+            try { if (history.state && history.state.g) history.back() } catch (e) { }
+        }
+        $('#menuBtn').onclick = ask;
+        $('#cNo').onclick = () => { paused = false; $('#confirm').style.display = 'none' };
+        $('#cYes').onclick = () => { $('#confirm').style.display = 'none'; quit() };
+        addEventListener('popstate', () => { if (G && !G.over) { try { history.pushState({ g: 1 }, '') } catch (e) { } ask() } });
+        addEventListener('pointerdown', () => { if (G && !G.over) ensureSentinel() }, { passive: true });
 
-function main() {
-  page = loadPage();
-};
+        // ---------- boot: resume saved game after reload ----------
+        const saved = load();
+        if (saved) { syncOpts(); setupSlots(); $('#menu').style.display = 'none' }
+        setTimeout(() => { $('#splash').classList.add('out'); setTimeout(() => $('#splash').remove(), 800); if (saved && G) resumeGame(saved) }, 3200);
