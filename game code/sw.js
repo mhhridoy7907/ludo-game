@@ -31,7 +31,6 @@ self.addEventListener("install", (event) => {
             await cache.put(file, response);
           }
         } catch (error) {
-          // Missing file হলে install বন্ধ হবে না।
         }
       })
     );
@@ -67,12 +66,11 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// Audio/video Range request (206) handle: full file cache kore, slice kore dey
 async function serveRange(request, cache) {
   const url = request.url;
   let res = await cache.match(url);
   if (!res) {
-    const full = await fetch(url); // Range chhara puro file
+    const full = await fetch(url); 
     if (full.status !== 200) return full;
     try { await cache.put(url, full.clone()); } catch (e) { }
     res = full;
